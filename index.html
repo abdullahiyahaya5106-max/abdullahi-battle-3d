@@ -1,0 +1,662 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Abdullahi Battle 3D Stage 14</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#8cc8ed;font-family:Arial;touch-action:none;color:white}
+canvas{display:block}
+#hud{position:absolute;top:0;left:0;width:100%;padding:13px 9px;background:#09291bee;display:flex;justify-content:space-between;font-size:14px;font-weight:bold;z-index:3}
+#mission{position:absolute;top:57px;left:9px;right:9px;background:#103b2cdd;padding:12px;border-radius:13px;font-weight:bold;z-index:3}
+#map{position:absolute;top:115px;right:10px;width:115px;height:115px;background:#183e2c;border:3px solid white;border-radius:13px;z-index:3}
+#hint{position:absolute;left:12px;bottom:190px;background:#103b2cdd;padding:10px;border-radius:10px;font-size:13px;z-index:3}
+#controls{position:absolute;bottom:20px;left:0;width:100%;height:150px;z-index:5;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:0;width:125px;height:125px;border:5px solid #ffffffaa;background:#164c37cc;border-radius:50%;pointer-events:auto}
+#knob{position:absolute;left:34px;top:34px;width:48px;height:48px;background:#a9e0cf;border:4px solid white;border-radius:50%}
+.action{position:absolute;right:14px;width:140px;height:58px;border:3px solid white;border-radius:17px;color:white;font-weight:bold;font-size:15px;pointer-events:auto}
+#enter{bottom:75px;background:#245a3d}
+#defend{bottom:5px;background:#a54b2c}
+#top{position:absolute;top:178px;left:10px;display:flex;gap:7px;z-index:4}
+.small{padding:8px 11px;background:#173d2c;border:2px solid white;color:white;border-radius:10px;font-weight:bold}
+#overlay{position:absolute;inset:0;background:#071b16ed;z-index:10;display:none;align-items:center;justify-content:center;text-align:center;padding:25px}
+#panel{background:#173c2c;padding:25px;border:2px solid #9bd5b6;border-radius:20px;width:100%;max-width:350px}
+#panel button{padding:13px 22px;margin:6px;background:#a54b2c;border:2px solid white;border-radius:12px;color:white;font-weight:bold}
+</style>
+</head>
+<body>
+<div id="hud">
+ <span>⚔️ ABDULLAHI BATTLE</span>
+ <span>❤️ <b id="health">100</b></span>
+ <span>⭐ <b id="score">0</b></span>
+</div>
+<div id="mission">MISSION: EXPLORE THE VILLAGE</div>
+<canvas id="map" width="115" height="115"></canvas>
+<div id="top">
+ <button class="small" id="pause">⏸ PAUSE</button>
+ <button class="small" id="save">💾 SAVE</button>
+</div>
+<div id="hint">Explore the village!</div>
+<div id="controls">
+ <div id="stick"><div id="knob"></div></div>
+ <button class="action" id="enter">ENTER / EXIT</button>
+ <button class="action" id="defend">DEFEND</button>
+</div>
+<div id="overlay">
+ <div id="panel">
+  <h1 id="otitle">ABDULLAHI BATTLE</h1>
+  <p id="odesc">Welcome to the enhanced 3D village!</p>
+  <button id="play">START GAME</button>
+  <button id="restart">RESTART</button>
+ </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+/* GAME SETUP */
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x8dc8ed);
+scene.fog=new THREE.Fog(0x8dc8ed,65,145);
+
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,220);
+const renderer=new THREE.WebGLRenderer({antialias:false});
+renderer.setSize(innerWidth,innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xcceaff,0x657a48,2.1));
+const sunlight=new THREE.DirectionalLight(0xffedca,2.2);
+sunlight.position.set(-25,45,25);
+sunlight.castShadow=true;
+sunlight.shadow.mapSize.set(1024,1024);
+sunlight.shadow.camera.left=-65;
+sunlight.shadow.camera.right=65;
+sunlight.shadow.camera.top=65;
+sunlight.shadow.camera.bottom=-65;
+scene.add(sunlight);
+
+const material=c=>new THREE.MeshStandardMaterial({color:c,roughness:.85});
+const grass=material(0x609b50);
+const roadMat=material(0x45494a);
+const wall1=material(0xc18a5a);
+const wall2=material(0xa96c45);
+const roofMat=material(0x493026);
+const windowMat=new THREE.MeshStandardMaterial({
+ color:0x5c9dbd,roughness:.25,metalness:.1
+});
+const wood=material(0x563522);
+
+function box(parent,x,y,z,w,h,d,m){
+ const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+ o.position.set(x,y,z);
+ o.castShadow=true;
+ o.receiveShadow=true;
+ parent.add(o);
+ return o;
+}
+
+/* GROUND AND ROADS */
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(190,190),grass);
+ground.rotation.x=-Math.PI/2;
+ground.receiveShadow=true;
+scene.add(ground);
+
+function road(x,z,w,d){
+ const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),roadMat);
+ o.rotation.x=-Math.PI/2;
+ o.position.set(x,.015,z);
+ o.receiveShadow=true;
+ scene.add(o);
+}
+road(0,0,11,170);
+road(0,-15,120,9);
+road(-28,-35,9,65);
+road(30,22,9,60);
+
+/* ROAD MARKINGS */
+const lineMat=material(0xd5d1a5);
+for(let z=-75;z<80;z+=9){
+ const line=box(scene,0,.035,z,.16,.025,4,lineMat);
+}
+
+/* BUILDINGS */
+const houses=[];
+function house(x,z,index){
+ const g=new THREE.Group();
+ g.position.set(x,0,z);
+ scene.add(g);
+ const wall=index%2?wall1:wall2;
+
+ // Main walls
+ box(g,-3.8,1.8,0,.3,3.6,7,wall);
+ box(g,3.8,1.8,0,.3,3.6,7,wall);
+ box(g,0,1.8,-3.35,7.6,3.6,.3,wall);
+
+ // Front wall with doorway
+ box(g,-2.65,1.8,3.35,2.3,3.6,.3,wall);
+ box(g,2.65,1.8,3.35,2.3,3.6,.3,wall);
+ box(g,0,3.2,3.35,2.9,.8,.3,wall);
+
+ // Roof
+ const roof=box(g,0,3.85,0,8.5,.45,7.8,roofMat);
+ roof.rotation.z=.015;
+
+ // Door
+ box(g,0,1.12,3.53,1.5,2.25,.12,wood);
+ box(g,.48,1.2,3.61,.1,.1,.08,material(0xffd16b));
+
+ // Windows
+ for(const wx of [-2.55,2.55]){
+  box(g,wx,2.05,3.54,1.1,.95,.12,windowMat);
+  box(g,wx,2.05,3.63,.08,1.1,.08,wood);
+  box(g,wx,2.05,3.63,1.15,.08,.08,wood);
+ }
+
+ // Chimney
+ box(g,2.6,4.4,-2.3,.7,1.1,.7,wall2);
+
+ // Porch
+ box(g,0,.15,4.3,3.3,.25,1.5,wood);
+
+ houses.push({group:g,x,z,index,visited:false});
+}
+house(-17,-7,1);
+house(17,-17,2);
+house(-17,-37,3);
+house(25,20,4);
+house(0,-56,5);
+
+/* TREES */
+const treeGreen=material(0x245b32);
+const treeLight=material(0x387541);
+const trunk=material(0x604126);
+
+for(let i=0;i<38;i++){
+ const x=(Math.random()-.5)*145;
+ const z=(Math.random()-.5)*145;
+ if(Math.abs(x)<12||Math.abs(z)<8)continue;
+ const t=new THREE.Group();
+ box(t,0,1.1,0,.55,2.2,.55,trunk);
+ const a=new THREE.Mesh(new THREE.ConeGeometry(2.1,4.2,7),treeGreen);
+ a.position.y=3;
+ a.castShadow=true;
+ t.add(a);
+ const b=new THREE.Mesh(new THREE.ConeGeometry(1.55,3.3,7),treeLight);
+ b.position.y=4.3;
+ b.castShadow=true;
+ t.add(b);
+ t.position.set(x,0,z);
+ scene.add(t);
+}
+
+/* STREET LIGHTS */
+for(const [x,z] of [[-7,-15],[7,-15],[-7,25],[7,25],[34,0],[-34,0]]){
+ const lamp=new THREE.Group();
+ box(lamp,0,2,0,.18,4,.18,wood);
+ box(lamp,.5,3.8,0,1.1,.15,.15,wood);
+ const bulb=new THREE.Mesh(new THREE.SphereGeometry(.2,8,8),material(0xfff0a0));
+ bulb.position.set(1,3.65,0);
+ lamp.add(bulb);
+ lamp.position.set(x,0,z);
+ scene.add(lamp);
+}
+
+/* PLAYER MODEL */
+const player=new THREE.Group();
+const uniform=material(0x214eae);
+const dark=material(0x172c46);
+const skin=material(0xc88b68);
+
+const body= new THREE.Mesh(
+ new THREE.CapsuleGeometry(.4,.8,5,10),uniform
+);
+body.position.y=1.15;
+body.castShadow=true;
+player.add(body);
+
+const head=new THREE.Mesh(new THREE.SphereGeometry(.32,14,12),skin);
+head.position.y=2;
+head.castShadow=true;
+player.add(head);
+
+// Helmet
+const helmet=new THREE.Mesh(new THREE.SphereGeometry(.34,12,8,0,Math.PI*2,0,Math.PI/2),dark);
+helmet.position.y=2.15;
+player.add(helmet);
+
+const arms=[];
+const legs=[];
+for(const side of [-1,1]){
+ const arm=new THREE.Mesh(new THREE.CapsuleGeometry(.13,.55,4,7),uniform);
+ arm.position.set(side*.48,1.25,0);
+ arm.castShadow=true;
+ player.add(arm);
+ arms.push(arm);
+
+ const leg=new THREE.Mesh(new THREE.CapsuleGeometry(.16,.55,4,7),dark);
+ leg.position.set(side*.2,.42,0);
+ leg.castShadow=true;
+ player.add(leg);
+ legs.push(leg);
+}
+player.position.set(0,0,8);
+scene.add(player);
+
+/* SUPPLY CRATES */
+const supplies=[];
+function supply(x,z){
+ const g=new THREE.Group();
+ box(g,0,.4,0,.9,.8,.9,material(0x98602b));
+ box(g,0,.42,0,1,.14,1,material(0xffd43c));
+ box(g,0,.85,0,.12,.08,1,material(0x563522));
+ g.position.set(x,0,z);
+ scene.add(g);
+ supplies.push(g);
+}
+supply(-17,-8);
+supply(17,-18);
+supply(-17,-38);
+supply(25,19);
+supply(0,-43);
+
+/* JEEPS */
+const vehicles=[];
+function jeep(x,z,color){
+ const g=new THREE.Group();
+ const paint=material(color);
+ box(g,0,.9,0,2.5,.85,4,paint);
+ box(g,0,1.6,-.2,2.05,1.05,2.1,material(0x253d4c));
+ box(g,0,1.6,.9,1.8,.7,.12,windowMat);
+
+ const wheels=[];
+ for(const wx of [-1.3,1.3]){
+  for(const wz of [-1.25,1.25]){
+   const w=new THREE.Mesh(
+    new THREE.CylinderGeometry(.42,.42,.28,12),
+    material(0x171717)
+   );
+   w.rotation.z=Math.PI/2;
+   w.position.set(wx,.48,wz);
+   w.castShadow=true;
+   g.add(w);
+   wheels.push(w);
+  }
+ }
+ for(const wx of [-.85,.85]){
+  box(g,wx,.95,2.03,.35,.25,.1,material(0xffe5a0));
+ }
+ g.position.set(x,0,z);
+ scene.add(g);
+ vehicles.push({mesh:g,wheels,speed:0});
+}
+jeep(-5,-12,0x397a4a);
+jeep(8,-12,0xa98738);
+jeep(0,-50,0x315c9b);
+
+/* DRONES */
+const enemies=[];
+function drone(x,z){
+ const g=new THREE.Group();
+ const orb=new THREE.Mesh(
+  new THREE.SphereGeometry(.62,14,12),
+  material(0xd34b3e)
+ );
+ orb.castShadow=true;
+ g.add(orb);
+ const eye=new THREE.Mesh(
+  new THREE.SphereGeometry(.13,10,8),
+  material(0xffffff)
+ );
+ eye.position.set(0,.1,.55);
+ g.add(eye);
+ for(let i=0;i<4;i++){
+  const angle=i*Math.PI/2;
+  const arm=box(g,Math.sin(angle)*.8,0,Math.cos(angle)*.8,.75,.09,.09,dark);
+ }
+ g.position.set(x,1.5,z);
+ scene.add(g);
+ enemies.push(g);
+}
+drone(12,-5);
+drone(-8,-20);
+drone(10,-35);
+drone(32,5);
+drone(-30,15);
+
+/* GAME STATE */
+let health=100,score=0,explored=0,collected=0,cleared=0;
+let mission=1,paused=true,gameOver=false,victory=false;
+let inside=null,activeVehicle=null,lastDamage=0;
+const key='abdullahi_stage14_save';
+
+function distance(a,b){return Math.hypot(a.x-b.x,a.z-b.z)}
+function notice(t){
+ const h=document.getElementById('hint');
+ h.textContent=t;
+}
+function hud(){
+ document.getElementById('health').textContent=health;
+ document.getElementById('score').textContent=score;
+ const m=document.getElementById('mission');
+
+ if(mission===1){
+  m.textContent=`MISSION 1: EXPLORE 2 HOUSES (${explored}/2)`;
+  if(explored>=2){mission=2;score+=50;notice('Mission 1 completed! +50');}
+ }
+ if(mission===2){
+  m.textContent=`MISSION 2: COLLECT 3 SUPPLIES (${collected}/3)`;
+  if(collected>=3){mission=3;score+=100;notice('Mission 2 completed! +100');}
+ }
+ if(mission===3){
+  m.textContent=`MISSION 3: DEFEND THE VILLAGE (${cleared}/3)`;
+  if(cleared>=3){
+   mission=4;score+=200;victory=true;save();
+   show('🏆 VICTORY!','You completed every village mission!','PLAY AGAIN');
+  }
+ }
+ if(mission===4)m.textContent='🏆 ALL MISSIONS COMPLETED!';
+ document.getElementById('score').textContent=score;
+}
+
+/* SAVE */
+function save(){
+ try{
+  localStorage.setItem(key,JSON.stringify({
+   health,score,explored,collected,cleared,mission,
+   visited:houses.map(h=>h.visited),
+   supplies:supplies.map(s=>({x:s.position.x,z:s.position.z})),
+   enemies:enemies.map(e=>({x:e.position.x,z:e.position.z}))
+  }));
+  return true;
+ }catch(e){return false}
+}
+function load(){
+ try{
+  const d=JSON.parse(localStorage.getItem(key)||'null');
+  if(!d)return;
+  health=d.health??100;
+  score=d.score??0;
+  explored=d.explored??0;
+  collected=d.collected??0;
+  cleared=d.cleared??0;
+  mission=d.mission??1;
+  if(d.visited)houses.forEach((h,i)=>h.visited=!!d.visited[i]);
+  if(d.supplies){
+   supplies.forEach(s=>scene.remove(s));supplies.length=0;
+   d.supplies.forEach(p=>supply(p.x,p.z));
+  }
+  if(d.enemies){
+   enemies.forEach(e=>scene.remove(e));enemies.length=0;
+   d.enemies.forEach(p=>drone(p.x,p.z));
+  }
+ }catch(e){}
+}
+
+/* ENTER / EXIT */
+document.getElementById('enter').onclick=()=>{
+ if(paused||gameOver||victory)return;
+
+ if(activeVehicle){
+  const v=activeVehicle;
+  player.position.set(v.mesh.position.x+2.6,0,v.mesh.position.z);
+  activeVehicle=null;
+  v.speed=0;
+  notice('Exited the jeep');
+  return;
+ }
+ if(inside){
+  player.position.set(inside.x,0,inside.z+9);
+  inside=null;
+  notice('You left the house');
+  return;
+ }
+
+ let nearest=null,best=999;
+ for(const v of vehicles){
+  const d=distance(player.position,v.mesh.position);
+  if(d<best){best=d;nearest=v;}
+ }
+ if(nearest&&best<4){
+  activeVehicle=nearest;
+  notice('🚙 Jeep entered!');
+  return;
+ }
+
+ let h=null;
+ best=999;
+ for(const house of houses){
+  const d=distance(player.position,{x:house.x,z:house.z+5});
+  if(d<best){best=d;h=house;}
+ }
+ if(h&&best<5){
+  inside=h;
+  player.position.set(h.x,0,h.z+1);
+  if(!h.visited){
+   h.visited=true;
+   explored++;
+   score+=25;
+   notice('House explored! +25');
+   hud();save();
+  }else notice('Welcome back!');
+ }else notice('Walk close to a house or jeep');
+};
+
+/* DEFEND */
+document.getElementById('defend').onclick=()=>{
+ if(paused||gameOver||victory||inside)return;
+ let removed=0;
+ for(let i=enemies.length-1;i>=0;i--){
+  if(distance(player.position,enemies[i].position)<7){
+   scene.remove(enemies[i]);
+   enemies.splice(i,1);
+   removed++;
+   cleared++;
+   score+=25;
+  }
+ }
+ const ring=new THREE.Mesh(
+  new THREE.RingGeometry(1,5,32),
+  new THREE.MeshBasicMaterial({color:0x9dffe0,transparent:true,opacity:.7,side:THREE.DoubleSide})
+ );
+ ring.rotation.x=-Math.PI/2;
+ ring.position.set(player.position.x,.2,player.position.z);
+ scene.add(ring);
+ setTimeout(()=>scene.remove(ring),500);
+ notice(removed?'Drone cleared! +'+removed*25:'No drones close enough');
+ hud();save();
+};
+
+/* JOYSTICK */
+const stick=document.getElementById('stick');
+const knob=document.getElementById('knob');
+let joyX=0,joyY=0,drag=false;
+function stickMove(e){
+ const r=stick.getBoundingClientRect();
+ let dx=e.clientX-r.left-r.width/2;
+ let dy=e.clientY-r.top-r.height/2;
+ const len=Math.hypot(dx,dy),max=40;
+ if(len>max){dx*=max/len;dy*=max/len;}
+ joyX=dx/max;joyY=dy/max;
+ knob.style.left=(34+dx)+'px';
+ knob.style.top=(34+dy)+'px';
+}
+stick.addEventListener('pointerdown',e=>{
+ drag=true;stick.setPointerCapture(e.pointerId);stickMove(e);
+});
+stick.addEventListener('pointermove',e=>{if(drag)stickMove(e)});
+function reset(){
+ drag=false;joyX=0;joyY=0;
+ knob.style.left='34px';knob.style.top='34px';
+}
+stick.addEventListener('pointerup',reset);
+stick.addEventListener('pointercancel',reset);
+
+/* KEYBOARD */
+const keys={};
+addEventListener('keydown',e=>keys[e.key.toLowerCase()]=true);
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+
+/* MAP */
+const map=document.getElementById('map');
+const ctx=map.getContext('2d');
+function drawMap(){
+ ctx.clearRect(0,0,115,115);
+ ctx.fillStyle='#609b50';ctx.fillRect(0,0,115,115);
+ ctx.fillStyle='#45494a';
+ ctx.fillRect(52,0,10,115);ctx.fillRect(0,52,115,10);
+ function dot(x,z,c){
+  let px=57+x*.4,pz=57+z*.4;
+  if(px<2||px>113||pz<2||pz>113)return;
+  ctx.fillStyle=c;ctx.beginPath();ctx.arc(px,pz,3.5,0,7);ctx.fill();
+ }
+ houses.forEach(h=>dot(h.x-player.position.x,h.z-player.position.z,'#e8b47b'));
+ supplies.forEach(s=>dot(s.position.x-player.position.x,s.position.z-player.position.z,'#ffe02b'));
+ enemies.forEach(e=>dot(e.position.x-player.position.x,e.position.z-player.position.z,'#f33'));
+ vehicles.forEach(v=>dot(v.mesh.position.x-player.position.x,v.mesh.position.z-player.position.z,'#53caff'));
+ dot(0,0,'white');
+}
+
+/* PAUSE */
+const overlay=document.getElementById('overlay');
+function show(title,desc,button){
+ document.getElementById('otitle').textContent=title;
+ document.getElementById('odesc').textContent=desc;
+ document.getElementById('play').textContent=button||'PLAY';
+ overlay.style.display='flex';
+}
+function pause(){
+ if(gameOver||victory)return;
+ paused=!paused;
+ if(paused)show('GAME PAUSED','Your game is saved.','RESUME');
+ else overlay.style.display='none';
+}
+document.getElementById('pause').onclick=pause;
+document.getElementById('play').onclick=()=>{
+ if(victory||gameOver){location.reload();return;}
+ paused=false;overlay.style.display='none';
+};
+document.getElementById('restart').onclick=()=>{
+ localStorage.removeItem(key);location.reload();
+};
+document.getElementById('save').onclick=()=>{
+ notice(save()?'Game saved!':'Save failed');
+};
+
+/* GAME LOOP */
+let last=performance.now();
+function animate(now){
+ requestAnimationFrame(animate);
+ const dt=Math.min((now-last)/1000,.04);
+ last=now;
+
+ if(!paused&&!gameOver&&!victory){
+  let x=joyX,z=joyY;
+  if(keys.w||keys.arrowup)z=-1;
+  if(keys.s||keys.arrowdown)z=1;
+  if(keys.a||keys.arrowleft)x=-1;
+  if(keys.d||keys.arrowright)x=1;
+
+  const moving=Math.hypot(x,z)>.08;
+
+  if(activeVehicle){
+   const v=activeVehicle;
+   if(moving){
+    v.mesh.rotation.y+=x*1.8*dt;
+    v.speed=THREE.MathUtils.clamp(v.speed-z*13*dt,-5,14);
+   }else v.speed*=.96;
+
+   const forward=new THREE.Vector3(
+    Math.sin(v.mesh.rotation.y),0,
+    Math.cos(v.mesh.rotation.y)
+   );
+   v.mesh.position.addScaledVector(forward,v.speed*dt);
+   v.mesh.position.x=THREE.MathUtils.clamp(v.mesh.position.x,-75,75);
+   v.mesh.position.z=THREE.MathUtils.clamp(v.mesh.position.z,-75,75);
+   v.wheels.forEach(w=>w.rotation.x+=v.speed*dt*1.5);
+   player.position.copy(v.mesh.position);
+   player.rotation.y=v.mesh.rotation.y;
+  }else if(moving&&!inside){
+   const len=Math.hypot(x,z);
+   player.position.x+=x/len*7*dt;
+   player.position.z+=z/len*7*dt;
+   player.rotation.y=Math.atan2(x,z);
+   arms.forEach((a,i)=>a.rotation.x=Math.sin(now*.012+i*Math.PI)*.7);
+   legs.forEach((a,i)=>a.rotation.x=Math.sin(now*.012+i*Math.PI)*.65);
+  }else{
+   arms.forEach(a=>a.rotation.x=0);
+   legs.forEach(a=>a.rotation.x=0);
+  }
+
+  player.position.x=THREE.MathUtils.clamp(player.position.x,-75,75);
+  player.position.z=THREE.MathUtils.clamp(player.position.z,-75,75);
+
+  // Supplies
+  if(!inside&&!activeVehicle){
+   for(let i=supplies.length-1;i>=0;i--){
+    if(distance(player.position,supplies[i].position)<1.8){
+     scene.remove(supplies[i]);supplies.splice(i,1);
+     collected++;score+=20;
+     notice('Supply collected! +20');
+     hud();save();
+    }
+   }
+  }
+
+  // Drone movement and health
+  if(!inside&&!activeVehicle){
+   for(const e of enemies){
+    const d=distance(player.position,e.position);
+    e.position.y=1.5+Math.sin(now*.003+e.position.x)*.2;
+    if(d>2&&d<25){
+     const dx=player.position.x-e.position.x;
+     const dz=player.position.z-e.position.z;
+     const len=Math.hypot(dx,dz)||1;
+     e.position.x+=dx/len*1.1*dt;
+     e.position.z+=dz/len*1.1*dt;
+    }
+    if(d<2&&now-lastDamage>1300){
+     health=Math.max(0,health-5);
+     lastDamage=now;hud();
+     if(health===0){
+      gameOver=true;save();
+      show('GAME OVER','Your adventure has ended. Try again!','RESTART');
+     }
+    }
+   }
+  }
+
+  // Camera follows player smoothly
+  const target=new THREE.Vector3(
+   player.position.x,activeVehicle?1.8:1.2,player.position.z
+  );
+  const offset=inside?
+   new THREE.Vector3(0,5,8):
+   new THREE.Vector3(0,activeVehicle?8:6.5,activeVehicle?14:11);
+
+  camera.position.lerp(target.clone().add(offset),.09);
+  camera.lookAt(target);
+  drawMap();
+ }
+ renderer.render(scene,camera);
+}
+
+/* START */
+load();
+hud();
+show('ABDULLAHI BATTLE 3D','Enhanced Graphics Edition. Explore, drive and complete your missions.','START GAME');
+requestAnimationFrame(animate);
+
+addEventListener('resize',()=>{
+ camera.aspect=innerWidth/innerHeight;
+ camera.updateProjectionMatrix();
+ renderer.setSize(innerWidth,innerHeight);
+});
+</script>
+</body>
+</html>
